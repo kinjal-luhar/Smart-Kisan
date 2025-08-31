@@ -3,9 +3,6 @@
 import { createContext, useContext, useState, useEffect, ReactNode } from 'react'
 
 interface User {
-  id: string
-  email: string
-  name: string
   location: {
     city: string
     state: string
@@ -16,7 +13,7 @@ interface User {
     }
   }
   preferences: {
-    theme: string
+    theme: 'light' | 'dark'
     language: string
     notifications: boolean
   }
@@ -24,9 +21,10 @@ interface User {
 
 interface AuthContextType {
   user: User | null
+  location: User['location']
+  preferences: User['preferences']
   isAuthenticated: boolean
-  isLoading: boolean
-  login: (email: string, password: string) => Promise<boolean>
+  login: (email: string, password: string, isGuest: boolean) => Promise<boolean>
   logout: () => void
   updateLocation: (location: User['location']) => void
   updatePreferences: (preferences: Partial<User['preferences']>) => void
@@ -34,109 +32,93 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined)
 
-// Mock user data - in real app this would come from API
-const mockUsers = [
-  {
-    id: '1',
-    email: 'farmer@example.com',
-    password: 'password123',
-    name: 'Rajesh Kumar',
-    location: {
-      city: 'Punjab',
-      state: 'Punjab',
-      country: 'India',
-      coordinates: { lat: 31.1471, lng: 75.3412 }
-    },
-    preferences: {
-      theme: 'farmer-nature',
-      language: 'en',
-      notifications: true
-    }
-  }
-]
-
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null)
-  const [isLoading, setIsLoading] = useState(true)
+  const [isAuthenticated, setIsAuthenticated] = useState(false)
+  const [location, setLocation] = useState<User['location']>({
+    city: 'Delhi',
+    state: 'Delhi',
+    country: 'India',
+    coordinates: { lat: 28.6139, lng: 77.2090 }
+  })
 
-  useEffect(() => {
-    // Check for existing session
-    const savedUser = localStorage.getItem('agrisync-user')
-    if (savedUser) {
-      try {
-        setUser(JSON.parse(savedUser))
-      } catch (error) {
-        console.error('Error parsing saved user:', error)
-        localStorage.removeItem('agrisync-user')
-      }
-    }
-    setIsLoading(false)
-  }, [])
+  const [preferences, setPreferences] = useState<User['preferences']>({
+    theme: 'light',
+    language: 'en',
+    notifications: true
+  })
 
-  const login = async (email: string, password: string): Promise<boolean> => {
-    setIsLoading(true)
-    
-    // Simulate API call delay
-    await new Promise(resolve => setTimeout(resolve, 1000))
-    
-    const foundUser = mockUsers.find(u => u.email === email && u.password === password)
-    
-    if (foundUser) {
-      const userData: User = {
-        id: foundUser.id,
-        email: foundUser.email,
-        name: foundUser.name,
-        location: foundUser.location,
-        preferences: foundUser.preferences
-      }
+  const login = async (email: string, password: string, isGuest: boolean) => {
+    try {
+      // Simulate API call
+      await new Promise(resolve => setTimeout(resolve, 1000))
       
-      setUser(userData)
-      localStorage.setItem('agrisync-user', JSON.stringify(userData))
-      setIsLoading(false)
-      return true
+      if (isGuest || (email === 'farmer@example.com' && password === 'password123')) {
+        setIsAuthenticated(true)
+        setUser({
+          location,
+          preferences
+        })
+        return true
+      }
+      return false
+    } catch {
+      return false
     }
-    
-    setIsLoading(false)
-    return false
   }
 
   const logout = () => {
+    setIsAuthenticated(false)
     setUser(null)
-    localStorage.removeItem('agrisync-user')
   }
 
-  const updateLocation = (location: User['location']) => {
+  const updateLocation = (newLocation: User['location']) => {
+    setLocation(newLocation)
     if (user) {
-      const updatedUser = { ...user, location }
-      setUser(updatedUser)
-      localStorage.setItem('agrisync-user', JSON.stringify(updatedUser))
+      setUser(prev => prev ? { ...prev, location: newLocation } : null)
     }
   }
 
-  const updatePreferences = (preferences: Partial<User['preferences']>) => {
-    if (user) {
-      const updatedUser = { 
-        ...user, 
-        preferences: { ...user.preferences, ...preferences }
+  const updatePreferences = (newPreferences: Partial<User['preferences']>) => {
+    setPreferences(prev => {
+      const updated = { ...prev, ...newPreferences }
+      if (user) {
+        setUser(prevUser => prevUser ? { ...prevUser, preferences: updated } : null)
       }
-      setUser(updatedUser)
-      localStorage.setItem('agrisync-user', JSON.stringify(updatedUser))
-    }
+      return updated
+    })
   }
 
-  return (
-    <AuthContext.Provider value={{
-      user,
-      isAuthenticated: !!user,
-      isLoading,
-      login,
-      logout,
-      updateLocation,
-      updatePreferences
-    }}>
-      {children}
-    </AuthContext.Provider>
-  )
+  useEffect(() => {
+    // Load saved preferences from localStorage
+    const savedPrefs = localStorage.getItem('preferences')
+    if (savedPrefs) {
+      try {
+        const parsed = JSON.parse(savedPrefs)
+        setPreferences(prev => ({ ...prev, ...parsed }))
+      } catch {
+        console.error('Failed to parse saved preferences')
+      }
+    }
+  }, [])
+
+  useEffect(() => {
+    // Save preferences to localStorage when they change
+    localStorage.setItem('preferences', JSON.stringify(preferences))
+  }, [preferences])
+
+  const value = {
+    user,
+    isAuthenticated,
+    location,
+    preferences,
+    login,
+    logout,
+    updateLocation,
+    updatePreferences
+  }
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }
 
 export function useAuth() {
